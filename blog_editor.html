@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>記事エディタ（BMW and more デジタル）</title>
+<style>
+:root{--bg:#eef0f3;--fg:#1c2230;--card:#fff;--line:#cfd5de;--acc:#1f5f4a;--accf:#fff;--mut:#667085}
+@media(prefers-color-scheme:dark){:root{--bg:#14181f;--fg:#e4e8ee;--card:#1e2430;--line:#343c4b;--acc:#58b894;--accf:#0f1a15;--mut:#9aa3b5}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 "Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+header.bar h1{font-size:15px;margin:0 auto 0 0}
+button,.btn{font:inherit;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+button:hover,.btn:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:var(--accf);border-color:var(--acc);font-weight:600}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:16px;max-width:1500px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+h2{font-size:14px;margin:0 0 8px}
+label{display:block;margin:6px 0 2px;color:var(--mut);font-size:12px}
+input,textarea{width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+textarea{resize:vertical}
+.row{display:flex;gap:8px;align-items:end}.row>div{flex:1}
+.blk{border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px}
+.bh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.bh button{padding:1px 8px;margin-left:3px}
+.blk input,.blk textarea{margin-top:4px}
+.th{max-height:90px;display:block;margin:6px 0;border-radius:4px}
+.add{display:flex;flex-wrap:wrap;gap:6px}
+small,.mut{color:var(--mut)}
+#pv{width:100%;height:calc(100vh - 110px);min-height:420px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.pvw{position:sticky;top:58px}
+</style>
+</head>
+<body>
+<header class="bar">
+<h1>記事エディタ</h1>
+<span id="ist" class="mut"></span>
+<label class="btn" style="margin:0">一覧ファイルを読込<input type="file" id="idxf" accept=".html,.shtml" hidden></label>
+<button id="cp">HTMLをコピー</button>
+<button id="ex" class="pri">ZIPで出力</button>
+</header>
+<main>
+<div>
+<section class="card">
+<h2>記事情報</h2>
+<div class="row">
+<div><label for="date">作成日</label><input type="date" id="date" data-f="date"></div>
+<div><label for="id">ID（日付＋連番）</label><input id="id" data-f="id"></div>
+<button id="aid" title="日付と一覧から自動採番">自動</button>
+</div>
+<label for="title">タイトル</label><input id="title" data-f="title">
+<label for="desc">説明文（description / OGP）</label><textarea id="desc" data-f="desc" rows="2"></textarea>
+<div class="row">
+<div><label for="upd">更新日（空なら ----/--/--）</label><input type="date" id="upd" data-f="upd"></div>
+<div><label>OGP画像（IDの末尾01で出力）</label><input type="file" id="ogp" accept="image/*"></div>
+</div>
+</section>
+<section class="card">
+<h2>本文</h2>
+<div id="blocks"></div>
+<div class="add">
+<button data-add="h2">＋見出し2</button><button data-add="h3">＋見出し3</button><button data-add="p">＋段落</button><button data-add="ul">＋箇条書き</button><button data-add="note">＋追記</button><button data-add="raw">＋生HTML</button>
+<label class="btn" style="margin:0">＋画像（複数可）<input type="file" id="imgs" accept="image/*" multiple hidden></label>
+</div>
+<p><small>画像はドロップ／貼り付けでも追加できます。本文画像はID02から順に採番し、元のサイズのまま出力します。段落・箇条書き・追記の中身はHTMLとして出力されます。</small></p>
+</section>
+</div>
+<div class="pvw">
+<h2>プレビュー <small>（サイトCSSなしの簡易表示）</small></h2>
+<iframe id="pv" title="プレビュー"></iframe>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s),BASE='https://digital.bmw-and-more.info/';
+const E=s=>String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const enc=s=>new TextEncoder().encode(s),pad=n=>String(n).padStart(2,'0');
+const ext=f=>(f.name.match(/\.[A-Za-z0-9]+$/)||['.jpg'])[0];
+const today=new Date().toLocaleDateString('sv');
+const S={date:today,id:'',idManual:false,title:'',desc:'',upd:'',ogp:null,ids:new Set(),index:null,
+ blocks:[{t:'h2',text:''},{t:'p',text:''}]};
+const LAB={h2:'見出し2',h3:'見出し3',p:'段落',ul:'箇条書き（1行1項目）',note:'追記',img:'画像',raw:'生HTML'};
+
+/* ---------- 保存（文字情報のみ。画像ファイルは保持されません） ---------- */
+function save(){try{const{date,id,idManual,title,desc,upd}=S;
+ localStorage.setItem('blogEd',JSON.stringify({date,id,idManual,title,desc,upd,blocks:S.blocks.map(({file,url,...r})=>r)}))}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem('blogEd')||'null');if(d)Object.assign(S,d)}catch(e){}}
+
+/* ---------- ID自動採番 ---------- */
+function autoId(force){if(S.idManual&&!force)return;const p=(S.date||'').replace(/-/g,'');if(!p)return;
+ let n=1;while(S.ids.has(p+pad(n)))n++;S.id=p+pad(n);$('#id').value=S.id}
+
+/* ---------- EXIF ---------- */
+const PM={1:'マニュアル',2:'ノーマルプログラム',3:'絞り優先',4:'シャッター優先'};
+function exif(buf){try{const v=new DataView(buf);if(v.getUint16(0)!==0xFFD8)return'';let o=2;
+ while(o<v.byteLength-4){const m=v.getUint16(o),l=v.getUint16(o+2);
+  if(m===0xFFE1&&v.getUint32(o+4)===0x45786966){const t=o+10,le=v.getUint16(t)===0x4949,g2=p=>v.getUint16(p,le),g4=p=>v.getUint32(p,le);
+   const rd=ifd=>{const r={},n=g2(ifd);for(let i=0;i<n;i++){const p=ifd+2+i*12,tg=g2(p),ty=g2(p+2),c=g4(p+4);let x;
+    if(ty===2){const a=c>4?t+g4(p+8):p+8;x=new TextDecoder().decode(new Uint8Array(buf,a,c)).replace(/\0.*$/,'').trim()}
+    else if(ty===3)x=g2(p+8);else if(ty===4)x=g4(p+8);
+    else if(ty===5){const a=t+g4(p+8);x=g4(a)/g4(a+4)}
+    else if(ty===10){const a=t+g4(p+8);x=v.getInt32(a,le)/v.getInt32(a+4,le)}
+    r[tg]=x}return r};
+   const a=rd(t+g4(t+4)),b=a[0x8769]?rd(t+a[0x8769]):{},f=x=>+x.toFixed(2);
+   const ex=b[0x829A],fl=b[0x920A],f35=b[0xA405];
+   return[a[0x110],PM[b[0x8822]]||'（未定義）',
+    fl?f(+fl.toFixed(1))+'mm'+(f35?'（35mm換算'+f35+'mm）':''):'',
+    ex?(ex>=1?f(ex)+'s':'1/'+Math.round(1/ex)):'',
+    b[0x829D]?'F'+f(b[0x829D]):'',
+    b[0x9204]!==undefined&&isFinite(b[0x9204])?b[0x9204].toFixed(1)+'EV':'',
+    b[0x8827]?'ISO'+b[0x8827]:''].filter(Boolean).join(' / ')}
+  if((m&0xFF00)!==0xFF00)break;o+=2+l}}catch(e){}return''}
+
+/* ---------- ZIP（無圧縮） ---------- */
+const CT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=d=>{let c=~0;for(let i=0;i<d.length;i++)c=CT[(c^d[i])&255]^(c>>>8);return(~c)>>>0};
+function zip(files){const parts=[],cen=[],n=new Date();let off=0;
+ const dt=(n.getHours()<<11)|(n.getMinutes()<<5)|(n.getSeconds()>>1),dd=((n.getFullYear()-1980)<<9)|((n.getMonth()+1)<<5)|n.getDate();
+ for(const f of files){const nm=enc(f.n),c=crc(f.d),L=f.d.length,h=new DataView(new ArrayBuffer(30));
+  h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);
+  h.setUint32(14,c,true);h.setUint32(18,L,true);h.setUint32(22,L,true);h.setUint16(26,nm.length,true);parts.push(h,nm,f.d);
+  const e=new DataView(new ArrayBuffer(46));e.setUint32(0,0x02014b50,true);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(8,0x800,true);
+  e.setUint16(12,dt,true);e.setUint16(14,dd,true);e.setUint32(16,c,true);e.setUint32(20,L,true);e.setUint32(24,L,true);e.setUint16(28,nm.length,true);e.setUint32(42,off,true);
+  cen.push(e,nm);off+=30+nm.length+L}
+ let cs=0;cen.forEach(x=>cs+=x.byteLength);
+ const z=new DataView(new ArrayBuffer(22));z.setUint32(0,0x06054b50,true);z.setUint16(8,files.length,true);z.setUint16(10,files.length,true);z.setUint32(12,cs,true);z.setUint32(16,off,true);
+ return new Blob([...parts,...cen,z],{type:'application/zip'})}
+
+/* ---------- HTML生成 ---------- */
+const imgName=(b)=>{const k=S.blocks.filter(x=>x.t==='img').indexOf(b);return S.id+pad(k+2)+(b.file?ext(b.file):'.jpg')};
+function body(prev){return S.blocks.map(b=>{const tx=(b.text||'').trim();
+ if(b.t==='h2'||b.t==='h3')return`<${b.t}>${E(tx)}</${b.t}>`;
+ if(b.t==='p')return`<p>\n${tx.replace(/\n/g,'<br>\n')}\n</p>`;
+ if(b.t==='ul')return`<ul>\n${tx.split('\n').filter(Boolean).map(l=>`<li>${l}</li>`).join('\n')}\n</ul>`;
+ if(b.t==='note')return`<p>\n（${E(b.date)}追記）${tx.replace(/\n/g,'<br>\n')}\n</p>`;
+ if(b.t==='raw')return tx;
+ if(!b.file)return'<!-- 画像未選択 -->';
+ const cap=[b.exif,...(b.cap||'').split('\n')].map(s=>s.trim()).filter(Boolean).join('\n');
+ return`<figure>\n<img src="${prev?b.url:'/'+imgName(b)}" style="max-width:640px;width:100%;height: auto" alt="${E(b.alt)}" loading="lazy">\n${cap?`<figcaption>\n${E(cap)}\n</figcaption>\n`:''}</figure>`}).join('\n')}
+
+function page(){const t=E(S.title)+'　｜　BMW and more（デジタル）',u=BASE+S.id,d=E(S.desc),
+ im=S.ogp?BASE+S.id+'01'+ext(S.ogp):'https://bmw-and-more.info/twitter.jpg',
+ cr=S.date.replace(/-/g,'/'),up=S.upd?S.upd.replace(/-/g,'/'):'----/--/--',
+ tw=`<p style="text-align:center;"><a href="https://twitter.com/share?ref_src=twsrc%5Etfw" class="twitter-share-button" data-text="${t}" data-via="bmwandmore" data-show-count="false">Tweet</a><script async src="https://platform.twitter.com/widgets.js" charset="utf-8"><\/script></p>`;
+return`<!DOCTYPE HTML>
+<html lang="ja">
+<head prefix="og: http://ogp.me/ns#">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>${t}</title>
+<link rel="stylesheet" href="/style_digital.css">
+<style>
+  body { font-family: sans-serif; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 8px; text-align: left; vertical-align: top; }
+  th { background-color: #f2f2f2; }
+</style>
+<meta name="Description" CONTENT="${d}">
+<meta name="author" content="ＯＺＡＷＡ">
+<meta name="copyright" content="ＯＺＡＷＡ">
+
+<link rel="canonical" href="${u}">
+<meta property="og:url" content="${u}">
+<meta name="twitter:url" content="${u}" />
+
+<meta property="og:site_name" content="BMW and more（デジタル）">
+<meta property="og:title" content="${t}">
+<meta property="og:image" content="${im}">
+<meta property="og:description" content="${d}">
+<meta property="og:type" content="article">
+
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:site" content="@bmwandmore" />
+<meta name="twitter:creator" content="@bmwandmore" />
+<meta name="twitter:title" content="${t}" />
+<meta name="twitter:description" content="${d}" />
+
+<!--#include file="head.html"-->
+
+<link rel="alternate" type="application/atom+xml" title="BMW and more（デジタル） Atom Feed" href="${BASE}atom.xml">
+<link rel="alternate" type="application/rss+xml" title="BMW and more（デジタル） RSS Feed" href="${BASE}rss.xml">
+
+</head>
+
+<body>
+<header>
+<h1>${E(S.title)}</h1>
+<p style="text-align:right;">作成日:${cr}　更新日:${up}</p>
+<!--#include file="header.html"-->
+${tw}
+</header>
+<article>
+${body(false)}
+</article>
+<footer>
+<!--#include file="ad.html"-->
+${tw}
+<!--#include file="index_navi_digital.html"-->
+</footer>
+<!--#exec cgi="./report/report.cgi"-->
+</body>
+</html>
+`}
+
+/* ---------- プレビュー ---------- */
+let pt;function prev(){clearTimeout(pt);pt=setTimeout(()=>{
+ $('#pv').srcdoc=`<!DOCTYPE html><meta charset="utf-8"><style>body{font:15px/1.8 sans-serif;max-width:760px;margin:1em auto;padding:0 1em;color:#222}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}figcaption{font-size:12px;color:#666;white-space:pre-line}</style><h1>${E(S.title)}</h1><p style="text-align:right">作成日:${S.date.replace(/-/g,'/')}　更新日:${S.upd?S.upd.replace(/-/g,'/'):'----/--/--'}</p><article>${body(true)}</article>`},200)}
+
+/* ---------- ブロック編集UI ---------- */
+function R(){$('#blocks').innerHTML=S.blocks.map((b,i)=>{let h;
+ if(b.t==='h2'||b.t==='h3')h=`<input data-k="text" value="${E(b.text)}" placeholder="見出し">`;
+ else if(b.t==='note')h=`<input data-k="date" value="${E(b.date)}" style="width:100px" aria-label="追記日"><textarea data-k="text" rows="3">${E(b.text)}</textarea>`;
+ else if(b.t==='img')h=`<input type="file" accept="image/*" data-act="file">${b.url?`<img class="th" src="${b.url}" alt="">`:'<small>画像を選択（再読込後は再選択が必要）</small>'}<input data-k="alt" placeholder="alt（代替テキスト）" value="${E(b.alt)}"><input data-k="exif" placeholder="撮影情報（EXIFから自動入力）" value="${E(b.exif)}"><textarea data-k="cap" rows="2" placeholder="キャプション（任意）">${E(b.cap)}</textarea>`;
+ else h=`<textarea data-k="text" rows="${b.t==='raw'?5:4}">${E(b.text)}</textarea>`;
+ return`<div class="blk" data-i="${i}"><div class="bh"><b>${LAB[b.t]}</b><span>${b.t==='p'?'<button data-act="link">リンク</button>':''}<button data-act="up" aria-label="上へ">↑</button><button data-act="down" aria-label="下へ">↓</button><button data-act="del" aria-label="削除">✕</button></span></div>${h}</div>`}).join('')}
+
+function setFile(b,f){b.file=f;b.url=URL.createObjectURL(f);
+ f.slice(0,262144).arrayBuffer().then(x=>{const s=exif(x);if(s)b.exif=s;R();prev();save()})}
+function addImgs(fs){for(const f of fs){const b={t:'img',alt:'',exif:'',cap:''};S.blocks.push(b);setFile(b,f)}R();prev()}
+
+$('#blocks').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;S.blocks[e.target.closest('.blk').dataset.i][k]=e.target.value;save();prev()});
+$('#blocks').addEventListener('change',e=>{if(e.target.dataset.act==='file'&&e.target.files[0]){setFile(S.blocks[e.target.closest('.blk').dataset.i],e.target.files[0]);R()}});
+$('#blocks').addEventListener('click',e=>{const a=e.target.dataset.act;if(!a||a==='file')return;
+ const el=e.target.closest('.blk'),i=+el.dataset.i,B=S.blocks;
+ if(a==='del')B.splice(i,1);
+ else if(a==='up'&&i>0)[B[i-1],B[i]]=[B[i],B[i-1]];
+ else if(a==='down'&&i<B.length-1)[B[i+1],B[i]]=[B[i],B[i+1]];
+ else if(a==='link'){const ta=el.querySelector('textarea'),s=ta.selectionStart,en=ta.selectionEnd;
+  if(s===en){alert('リンクにする文字を選択してください');return}
+  const u=prompt('リンク先URL');if(!u)return;
+  B[i].text=ta.value.slice(0,s)+`<a href="${u}" rel="noopener" target="_blank">${ta.value.slice(s,en)}</a>`+ta.value.slice(en)}
+ R();save();prev()});
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const t=b.dataset.add;
+ S.blocks.push({t,text:'',date:t==='note'?new Date().toLocaleDateString('sv').slice(5).replace('-','/'):''});R();save();prev()});
+$('#imgs').onchange=e=>{addImgs([...e.target.files]);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();const fs=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));if(fs.length)addImgs(fs)});
+addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/'));if(fs.length){e.preventDefault();addImgs(fs)}});
+
+/* ---------- 記事情報・一覧 ---------- */
+document.querySelectorAll('[data-f]').forEach(el=>el.oninput=()=>{const f=el.dataset.f;S[f]=el.value;
+ if(f==='id')S.idManual=true;if(f==='date')autoId();save();prev()});
+$('#aid').onclick=()=>{S.idManual=false;autoId(true);save();prev()};
+$('#ogp').onchange=e=>{S.ogp=e.target.files[0]||null};
+function ist(){$('#ist').textContent=S.index?`一覧：読込済（${S.ids.size}件）`:'一覧：未読込（一覧は出力されません）'}
+$('#idxf').onchange=async e=>{const f=e.target.files[0];if(!f)return;S.index=await f.text();
+ S.ids=new Set([...S.index.matchAll(/bmw-and-more\.info\/(\d{10})"/g)].map(m=>m[1]));ist();autoId();prev()};
+
+/* ---------- 出力 ---------- */
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('#cp').onclick=async()=>{await navigator.clipboard.writeText(page());$('#cp').textContent='コピーしました';setTimeout(()=>$('#cp').textContent='HTMLをコピー',1500)};
+$('#ex').onclick=async()=>{
+ if(!S.title||!/^\d{10}$/.test(S.id)){alert('タイトルとID（数字10桁）を入力してください');return}
+ const miss=S.blocks.some(b=>b.t==='img'&&!b.file);
+ if(miss&&!confirm('画像が未選択のブロックがあります。このまま出力しますか？'))return;
+ if(!S.index&&!confirm('一覧ファイルが未読込のため、一覧は出力されません。続行しますか？'))return;
+ const files=[{n:S.id+'.shtml',d:enc(page())}];
+ for(const b of S.blocks)if(b.t==='img'&&b.file)files.push({n:imgName(b),d:new Uint8Array(await b.file.arrayBuffer())});
+ if(S.ogp)files.push({n:S.id+'01'+ext(S.ogp),d:new Uint8Array(await S.ogp.arrayBuffer())});
+ if(S.index){
+  if(S.ids.has(S.id))alert('このIDは一覧に既にあるため、一覧は更新せず出力します（記事の再出力）。');
+  else if(!/<ul>\r?\n/.test(S.index))alert('一覧に <ul> が見つからないため、一覧は出力しません。');
+  else{const nl=S.index.includes('\r\n')?'\r\n':'\n',
+   line=`<li><span style = font-size:xx-large><a href="${BASE}${S.id}">${E(S.title).replace(/&quot;/g,'"')}</a></span></li>`;
+   files.push({n:'index_navi_digital.html',d:enc(S.index.replace(/<ul>\r?\n/,m=>m+line+nl))})}}
+ dl(zip(files),S.id+'.zip')};
+
+/* ---------- 起動 ---------- */
+load();
+for(const k of['date','id','title','desc','upd'])$('#'+k).value=S[k]||'';
+if(!S.id)autoId();R();ist();prev();
+</script>
+</body>
+</html>
