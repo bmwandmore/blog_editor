@@ -40,6 +40,7 @@ small,.mut{color:var(--mut)}
 <span id="ist" class="mut"></span>
 <label class="btn" style="margin:0">一覧ファイルを読込<input type="file" id="idxf" accept=".html,.shtml" hidden></label>
 <button id="cp">HTMLをコピー</button>
+<button id="clear">内容をクリア</button>
 <button id="ex" class="pri">ZIPで出力</button>
 </header>
 <main>
@@ -62,10 +63,10 @@ small,.mut{color:var(--mut)}
 <h2>本文</h2>
 <div id="blocks"></div>
 <div class="add">
-<button data-add="h2">＋見出し2</button><button data-add="h3">＋見出し3</button><button data-add="p">＋段落</button><button data-add="ul">＋箇条書き</button><button data-add="note">＋追記</button><button data-add="raw">＋生HTML</button>
+<button data-add="h2">＋見出し2</button><button data-add="h3">＋見出し3</button><button data-add="p">＋段落</button><button data-add="ul">＋箇条書き</button><button data-add="note">＋追記</button><button data-add="code">＋ソースコード</button><button data-add="raw">＋生HTML</button>
 <label class="btn" style="margin:0">＋画像（複数可）<input type="file" id="imgs" accept="image/*" multiple hidden></label>
 </div>
-<p><small>画像はドロップ／貼り付けでも追加できます。本文画像はID02から順に採番し、元のサイズのまま出力します。段落・箇条書き・追記の中身はHTMLとして出力されます。</small></p>
+<p><small>画像はドロップ／貼り付けでも追加できます。本文画像はID02から順に採番し、元のサイズのまま出力します。ソースコードはHTMLとして実行されないように表示します。</small></p>
 </section>
 </div>
 <div class="pvw">
@@ -81,7 +82,7 @@ const ext=f=>(f.name.match(/\.[A-Za-z0-9]+$/)||['.jpg'])[0];
 const today=new Date().toLocaleDateString('sv');
 const S={date:today,id:'',idManual:false,title:'',desc:'',upd:'',ogp:null,ids:new Set(),index:null,
  blocks:[{t:'h2',text:''},{t:'p',text:''}]};
-const LAB={h2:'見出し2',h3:'見出し3',p:'段落',ul:'箇条書き（1行1項目）',note:'追記',img:'画像',raw:'生HTML'};
+const LAB={h2:'見出し2',h3:'見出し3',p:'段落',ul:'箇条書き（1行1項目）',note:'追記',img:'画像',code:'ソースコード',raw:'生HTML'};
 
 /* ---------- 保存（文字情報のみ。画像ファイルは保持されません） ---------- */
 function save(){try{const{date,id,idManual,title,desc,upd}=S;
@@ -135,6 +136,7 @@ function body(prev){return S.blocks.map(b=>{const tx=(b.text||'').trim();
  if(b.t==='p')return`<p>\n${tx.replace(/\n/g,'<br>\n')}\n</p>`;
  if(b.t==='ul')return`<ul>\n${tx.split('\n').filter(Boolean).map(l=>`<li>${l}</li>`).join('\n')}\n</ul>`;
  if(b.t==='note')return`<p>\n（${E(b.date)}追記）${tx.replace(/\n/g,'<br>\n')}\n</p>`;
+ if(b.t==='code')return`<pre><code>${E(b.text||'')}</code></pre>`;
  if(b.t==='raw')return tx;
  if(!b.file)return'<!-- 画像未選択 -->';
  const cap=[b.exif,...(b.cap||'').split('\n')].map(s=>s.trim()).filter(Boolean).join('\n');
@@ -157,6 +159,7 @@ return`<!DOCTYPE HTML>
   table { width: 100%; border-collapse: collapse; }
   th, td { border: 1px solid #ccc; padding: 8px; text-align: left; vertical-align: top; }
   th { background-color: #f2f2f2; }
+  pre { overflow-x: auto; padding: 12px; background: #f5f5f5; }
 </style>
 <meta name="Description" CONTENT="${d}">
 <meta name="author" content="ＯＺＡＷＡ">
@@ -207,12 +210,13 @@ ${tw}
 
 /* ---------- プレビュー ---------- */
 let pt;function prev(){clearTimeout(pt);pt=setTimeout(()=>{
- $('#pv').srcdoc=`<!DOCTYPE html><meta charset="utf-8"><style>body{font:15px/1.8 sans-serif;max-width:760px;margin:1em auto;padding:0 1em;color:#222}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}figcaption{font-size:12px;color:#666;white-space:pre-line}</style><h1>${E(S.title)}</h1><p style="text-align:right">作成日:${S.date.replace(/-/g,'/')}　更新日:${S.upd?S.upd.replace(/-/g,'/'):'----/--/--'}</p><article>${body(true)}</article>`},200)}
+ $('#pv').srcdoc=`<!DOCTYPE html><meta charset="utf-8"><style>body{font:15px/1.8 sans-serif;max-width:760px;margin:1em auto;padding:0 1em;color:#222}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}figcaption{font-size:12px;color:#666;white-space:pre-line}pre{overflow-x:auto;padding:12px;background:#f5f5f5}</style><h1>${E(S.title)}</h1><p style="text-align:right">作成日:${S.date.replace(/-/g,'/')}　更新日:${S.upd?S.upd.replace(/-/g,'/'):'----/--/--'}</p><article>${body(true)}</article>`},200)}
 
 /* ---------- ブロック編集UI ---------- */
 function R(){$('#blocks').innerHTML=S.blocks.map((b,i)=>{let h;
  if(b.t==='h2'||b.t==='h3')h=`<input data-k="text" value="${E(b.text)}" placeholder="見出し">`;
  else if(b.t==='note')h=`<input data-k="date" value="${E(b.date)}" style="width:100px" aria-label="追記日"><textarea data-k="text" rows="3">${E(b.text)}</textarea>`;
+ else if(b.t==='code')h=`<textarea data-k="text" rows="10" placeholder="ソースコード">${E(b.text)}</textarea>`;
  else if(b.t==='img')h=`<input type="file" accept="image/*" data-act="file">${b.url?`<img class="th" src="${b.url}" alt="">`:'<small>画像を選択（再読込後は再選択が必要）</small>'}<input data-k="alt" placeholder="alt（代替テキスト）" value="${E(b.alt)}"><input data-k="exif" placeholder="撮影情報（EXIFから自動入力）" value="${E(b.exif)}"><textarea data-k="cap" rows="2" placeholder="キャプション（任意）">${E(b.cap)}</textarea>`;
  else h=`<textarea data-k="text" rows="${b.t==='raw'?5:4}">${E(b.text)}</textarea>`;
  return`<div class="blk" data-i="${i}"><div class="bh"><b>${LAB[b.t]}</b><span>${b.t==='p'?'<button data-act="link">リンク</button>':''}<button data-act="up" aria-label="上へ">↑</button><button data-act="down" aria-label="下へ">↓</button><button data-act="del" aria-label="削除">✕</button></span></div>${h}</div>`}).join('')}
@@ -244,6 +248,18 @@ addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])].filter(f
 document.querySelectorAll('[data-f]').forEach(el=>el.oninput=()=>{const f=el.dataset.f;S[f]=el.value;
  if(f==='id')S.idManual=true;if(f==='date')autoId();save();prev()});
 $('#aid').onclick=()=>{S.idManual=false;autoId(true);save();prev()};
+$('#clear').onclick=()=>{
+ if(!confirm('記事の入力内容をクリアしますか？読み込んだ一覧は保持されます。'))return;
+ S.blocks.forEach(b=>{if(b.url)URL.revokeObjectURL(b.url)});
+ Object.assign(S,{date:today,id:'',idManual:false,title:'',desc:'',upd:'',ogp:null,
+  blocks:[{t:'h2',text:''},{t:'p',text:''}]});
+ for(const k of['date','id','title','desc','upd'])$('#'+k).value=S[k];
+ $('#ogp').value='';$('#imgs').value='';
+ let storageError=false;
+ try{localStorage.removeItem('blogEd')}catch(e){storageError=true}
+ autoId(true);R();prev();
+ if(storageError)alert('保存済みデータを削除できませんでした。');
+};
 $('#ogp').onchange=e=>{S.ogp=e.target.files[0]||null};
 function ist(){$('#ist').textContent=S.index?`一覧：読込済（${S.ids.size}件）`:'一覧：未読込（一覧は出力されません）'}
 $('#idxf').onchange=async e=>{const f=e.target.files[0];if(!f)return;S.index=await f.text();
